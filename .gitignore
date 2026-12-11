@@ -8,6 +8,7 @@ backend/db.sqlite3
 backend/db.sqlite3-journal
 
 # Node / Next.js
+node_modules/
 frontend/node_modules/
 frontend/.next/
 frontend/out/
@@ -18,5 +19,8 @@ frontend/tsconfig.tsbuildinfo
 .env
 .env.*
 !.env.example
+backend/.env
+frontend/.env*
+!frontend/.env.example
 .DS_Store
 *.log
