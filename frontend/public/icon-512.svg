@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad512" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#064e3b" />
+    </linearGradient>
+    <linearGradient id="accentGrad512" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#34d399" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="110" fill="url(#bgGrad512)" />
+  <circle cx="256" cy="256" r="180" fill="none" stroke="#1e293b" stroke-width="8" />
+  <!-- Car & Wrench Emblem -->
+  <path d="M130 300 L165 215 C173 195 192 185 213 185 L299 185 C320 185 339 195 347 215 L382 300 C387 312 380 325 365 325 L147 325 C132 325 125 312 130 300 Z" fill="url(#accentGrad512)" opacity="0.95" />
+  <!-- Windshield -->
+  <path d="M175 220 L190 260 L322 260 L337 220 C332 212 320 210 300 210 L212 210 C192 210 180 212 175 220 Z" fill="#0f172a" />
+  <!-- Wheels -->
+  <circle cx="180" cy="325" r="28" fill="#022c22" stroke="#34d399" stroke-width="8" />
+  <circle cx="332" cy="325" r="28" fill="#022c22" stroke="#34d399" stroke-width="8" />
+  <!-- Bangladesh Red Accent Dot in corner -->
+  <circle cx="400" cy="112" r="26" fill="#f43f5e" />
+</svg>
