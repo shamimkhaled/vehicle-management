@@ -111,9 +111,9 @@ export const api = {
   },
 
   // Vehicle APIs (Optimized for 50,000+ records)
-  async searchVehicles(query: string): Promise<Vehicle[]> {
+  async searchVehicles(query: string, signal?: AbortSignal): Promise<Vehicle[]> {
     try {
-      const results = await apiFetch<Vehicle[]>(`/vehicles/search/?q=${encodeURIComponent(query)}`);
+      const results = await apiFetch<Vehicle[]>(`/vehicles/search/?q=${encodeURIComponent(query)}`, { signal });
       if (typeof window !== 'undefined' && results.length > 0) {
         const cachedRaw = localStorage.getItem(OFFLINE_VEHICLES_KEY);
         const cached: Vehicle[] = cachedRaw ? JSON.parse(cachedRaw) : [];
@@ -122,6 +122,7 @@ export const api = {
       }
       return results;
     } catch (err) {
+      if (signal?.aborted) throw err;
       if (typeof window !== 'undefined') {
         const cachedRaw = localStorage.getItem(OFFLINE_VEHICLES_KEY);
         if (cachedRaw) {

@@ -62,23 +62,34 @@ export const TopSearchBar: React.FC<TopSearchBarProps> = ({
     if (!trimmed) {
       setResults([]);
       setOpenDropdown(false);
+      setLoading(false);
       return;
     }
 
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const data = await api.searchVehicles(trimmed);
-        setResults(data);
-        setOpenDropdown(true);
+        const data = await api.searchVehicles(trimmed, controller.signal);
+        if (!controller.signal.aborted) {
+          setResults(data);
+          setOpenDropdown(true);
+        }
       } catch (err) {
-        console.error('Search error', err);
+        if (!controller.signal.aborted) {
+          console.error('Search error', err);
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     }, 220);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query]);
 
   return (

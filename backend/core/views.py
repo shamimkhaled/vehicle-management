@@ -3,7 +3,7 @@ from rest_framework import viewsets, status, generics, permissions
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 from django.db.models import Q, Sum, Count, F, Max, DecimalField
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, TruncMonth
 from django.utils import timezone
 from datetime import timedelta
 from decimal import Decimal
@@ -161,7 +161,7 @@ class VehicleViewSet(viewsets.ModelViewSet):
 
 
 class ServiceRecordViewSet(viewsets.ModelViewSet):
-    queryset = ServiceRecord.objects.select_related('vehicle', 'created_by').prefetch_related('items__mechanic').all()
+    queryset = ServiceRecord.objects.select_related('vehicle', 'created_by').all()
 
     def get_serializer_class(self):
         if self.action in ['retrieve', 'create', 'update', 'partial_update']:
@@ -170,6 +170,15 @@ class ServiceRecordViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
+        if self.action == 'list':
+            # Prefetch only this page's items (LIMIT applies first) so
+            # items_count comes from the cache; fetching mechanics too
+            # would be wasted — the list serializer never reads them.
+            # (Annotating Count('items') instead forces a GROUP BY over
+            # the whole table before LIMIT and measured slower.)
+            qs = qs.prefetch_related('items')
+        else:
+            qs = qs.prefetch_related('items__mechanic')
         status_param = self.request.query_params.get('status')
         payment_param = self.request.query_params.get('payment_status')
         category_param = self.request.query_params.get('category')
@@ -247,29 +256,53 @@ class ServiceItemViewSet(viewsets.ModelViewSet):
 
 
 class MechanicViewSet(viewsets.ModelViewSet):
-    queryset = Mechanic.objects.all()
     serializer_class = MechanicSerializer
     pagination_class = None
 
+    def get_queryset(self):
+        # Annotate active_jobs_count in SQL (was 1 query per mechanic).
+        return Mechanic.objects.annotate(
+            annotated_active_jobs=Count(
+                'assigned_items',
+                filter=Q(
+                    assigned_items__is_completed=False,
+                    assigned_items__record__status__in=[
+                        ServiceStatus.RECEIVED, ServiceStatus.IN_PROGRESS,
+                    ],
+                ),
+            )
+        )
+
     @action(detail=True, methods=['GET'])
     def tasks(self, request, pk=None):
+        # Cap the queue: pending newest first (max 200) + latest 50 completed.
+        # Previously this returned every item ever assigned (2.7 MB / 6k rows
+        # on the demo DB), blocking the mechanic portal for seconds.
         mechanic = self.get_object()
-        items = mechanic.assigned_items.select_related('record__vehicle').order_by('-record__service_date')
+        fields = (
+            'id', 'category', 'work_description', 'parts_cost', 'service_charge',
+            'is_completed', 'record__job_card_no', 'record__vehicle__car_number',
+            'record__vehicle__owner_name', 'record__vehicle__owner_phone',
+            'record__service_date', 'record__status',
+        )
+        base = mechanic.assigned_items.values(*fields)
+        pending = list(base.filter(is_completed=False).order_by('-record__service_date', '-id')[:200])
+        completed = list(base.filter(is_completed=True).order_by('-record__service_date', '-id')[:50])
         data = []
-        for it in items:
+        for it in pending + completed:
             data.append({
-                'item_id': it.id,
-                'category': it.category,
-                'work_description': it.work_description,
-                'parts_cost': it.parts_cost,
-                'service_charge': it.service_charge,
-                'is_completed': it.is_completed,
-                'job_card_no': it.record.job_card_no,
-                'car_number': it.record.vehicle.car_number,
-                'owner_name': it.record.vehicle.owner_name,
-                'owner_phone': it.record.vehicle.owner_phone,
-                'service_date': it.record.service_date,
-                'record_status': it.record.status,
+                'item_id': it['id'],
+                'category': it['category'],
+                'work_description': it['work_description'],
+                'parts_cost': it['parts_cost'],
+                'service_charge': it['service_charge'],
+                'is_completed': it['is_completed'],
+                'job_card_no': it['record__job_card_no'],
+                'car_number': it['record__vehicle__car_number'],
+                'owner_name': it['record__vehicle__owner_name'],
+                'owner_phone': it['record__vehicle__owner_phone'],
+                'service_date': it['record__service_date'],
+                'record_status': it['record__status'],
             })
         return Response(data)
 
@@ -308,23 +341,20 @@ def dashboard_analytics(request):
     """
     today = timezone.now().date()
     start_of_month = today.replace(day=1)
-    
-    # 1. KPI Cards
-    cars_today = ServiceRecord.objects.filter(service_date=today).count()
-    cars_month = ServiceRecord.objects.filter(service_date__gte=start_of_month).count()
-    
-    rev_today_ag = ServiceRecord.objects.filter(service_date=today).aggregate(Sum('paid_amount'))
-    revenue_today = rev_today_ag['paid_amount__sum'] or 0.00
-    
-    rev_month_ag = ServiceRecord.objects.filter(service_date__gte=start_of_month).aggregate(Sum('paid_amount'))
-    revenue_month = rev_month_ag['paid_amount__sum'] or 0.00
-    
-    due_ag = ServiceRecord.objects.aggregate(Sum('due_amount'))
-    total_due = due_ag['due_amount__sum'] or 0.00
-    
-    active_jobs = ServiceRecord.objects.filter(
-        status__in=[ServiceStatus.RECEIVED, ServiceStatus.IN_PROGRESS]
-    ).count()
+    zero = Decimal('0.00')
+    active_statuses = [ServiceStatus.RECEIVED, ServiceStatus.IN_PROGRESS]
+
+    # 1. KPI Cards — one conditional aggregate instead of six queries.
+    # On Vercel each query is a Neon round-trip (~50ms+), so query count
+    # dominates latency far more than rows scanned.
+    kpi = ServiceRecord.objects.aggregate(
+        cars_today=Count('id', filter=Q(service_date=today)),
+        cars_month=Count('id', filter=Q(service_date__gte=start_of_month)),
+        revenue_today=Coalesce(Sum('paid_amount', filter=Q(service_date=today)), zero),
+        revenue_month=Coalesce(Sum('paid_amount', filter=Q(service_date__gte=start_of_month)), zero),
+        total_due=Coalesce(Sum('due_amount'), zero),
+        active_jobs=Count('id', filter=Q(status__in=active_statuses)),
+    )
 
     # 2. 7 Categories Breakdown (Single SQL GROUP BY query for 20K+ scale)
     categories = [cat.value for cat in ServiceCategory]
@@ -332,7 +362,7 @@ def dashboard_analytics(request):
         cnt=Count('id'),
         rev=Coalesce(
             Sum(F('parts_cost') + F('service_charge')),
-            Decimal('0.00'),
+            zero,
             output_field=DecimalField(max_digits=14, decimal_places=2)
         )
     )
@@ -346,69 +376,97 @@ def dashboard_analytics(request):
             'total_amount': rev
         })
 
-    # 3. Monthly Income Graph (Past 6 months)
+    # 3. Monthly Income Graph (past 6 months) — one GROUP BY TruncMonth
+    # query instead of 18 (2 aggregates + count per month).
+    month_starts = []
+    y, m = today.year, today.month
+    for _ in range(6):
+        month_starts.append((y, m))
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+    month_starts.reverse()
+    graph_start = month_starts[0]
+    from datetime import date as _date
+    monthly_rows = (
+        ServiceRecord.objects.filter(
+            service_date__gte=_date(graph_start[0], graph_start[1], 1)
+        )
+        .annotate(month=TruncMonth('service_date'))
+        .values('month')
+        .annotate(
+            revenue=Coalesce(Sum('paid_amount'), zero),
+            billed=Coalesce(Sum('grand_total'), zero),
+            cars_count=Count('id'),
+        )
+        .order_by('month')
+    )
+    monthly_map = {
+        (row['month'].year, row['month'].month): row for row in monthly_rows if row['month']
+    }
     monthly_stats = []
-    for i in range(5, -1, -1):
-        target_month_date = today - timedelta(days=i * 30)
-        m_start = target_month_date.replace(day=1)
-        next_month = (m_start + timedelta(days=32)).replace(day=1)
-        
-        m_records = ServiceRecord.objects.filter(service_date__gte=m_start, service_date__lt=next_month)
-        m_paid = m_records.aggregate(Sum('paid_amount'))['paid_amount__sum'] or 0.00
-        m_billed = m_records.aggregate(Sum('grand_total'))['grand_total__sum'] or 0.00
-        
+    for (yy, mm) in month_starts:
+        first = _date(yy, mm, 1)
+        row = monthly_map.get((yy, mm))
         monthly_stats.append({
-            'month': m_start.strftime('%b %Y'),
-            'revenue': float(m_paid),
-            'billed': float(m_billed),
-            'cars_count': m_records.count()
+            'month': first.strftime('%b %Y'),
+            'revenue': float(row['revenue']) if row else 0.0,
+            'billed': float(row['billed']) if row else 0.0,
+            'cars_count': row['cars_count'] if row else 0,
         })
 
-    # 4. Recent Service Log (5-10 records)
-    recent_records = ServiceRecord.objects.select_related('vehicle').prefetch_related('items__mechanic').order_by('-created_at')[:10]
+    # 4. Recent Service Log — flat values() (1 query) + one items query
+    # for categories/mechanics, grouped in Python.
+    recent_rows = list(
+        ServiceRecord.objects.order_by('-created_at').values(
+            'id', 'job_card_no', 'status', 'payment_status',
+            'grand_total', 'paid_amount', 'due_amount', 'service_date',
+            'vehicle__car_number', 'vehicle__owner_name',
+        )[:10]
+    )
     recent_logs = []
-    for r in recent_records:
-        mechanics = list({it.mechanic.name for it in r.items.all() if it.mechanic})
-        categories_used = list({it.category for it in r.items.all()})
+    item_rows = ServiceItem.objects.filter(record_id__in=[r['id'] for r in recent_rows]).values(
+        'record_id', 'category', 'mechanic__name'
+    )
+    items_by_record = {}
+    for it in item_rows:
+        bucket = items_by_record.setdefault(it['record_id'], {'categories': set(), 'mechanics': set()})
+        bucket['categories'].add(it['category'])
+        if it['mechanic__name']:
+            bucket['mechanics'].add(it['mechanic__name'])
+    for r in recent_rows:
+        bucket = items_by_record.get(r['id'], {'categories': set(), 'mechanics': set()})
         recent_logs.append({
-            'id': r.id,
-            'job_card_no': r.job_card_no,
-            'car_number': r.vehicle.car_number,
-            'owner_name': r.vehicle.owner_name,
-            'categories': categories_used,
-            'mechanics': mechanics,
-            'grand_total': float(r.grand_total),
-            'paid_amount': float(r.paid_amount),
-            'due_amount': float(r.due_amount),
-            'status': r.status,
-            'payment_status': r.payment_status,
-            'service_date': r.service_date.strftime('%Y-%m-%d')
+            'id': r['id'],
+            'job_card_no': r['job_card_no'],
+            'car_number': r['vehicle__car_number'],
+            'owner_name': r.get('vehicle__owner_name', ''),
+            'categories': list(bucket['categories']),
+            'mechanics': list(bucket['mechanics']),
+            'grand_total': float(r['grand_total']),
+            'paid_amount': float(r['paid_amount']),
+            'due_amount': float(r['due_amount']),
+            'status': r['status'],
+            'payment_status': r['payment_status'],
+            'service_date': r['service_date'].strftime('%Y-%m-%d') if r['service_date'] else '',
         })
 
-    # 5. Top Mechanics
-    mechanics_qs = Mechanic.objects.annotate(
-        completed_count=Count('assigned_items', filter=Q(assigned_items__is_completed=True)),
-        total_items=Count('assigned_items')
-    ).order_by('-completed_count')[:5]
-
-    top_mechanics = []
-    for m in mechanics_qs:
-        top_mechanics.append({
-            'id': m.id,
-            'name': m.name,
-            'specialty': m.specialty,
-            'completed_jobs': m.completed_count,
-            'total_jobs': m.total_items
-        })
+    # 5. Top Mechanics — flat values() with conditional counts (1 query)
+    top_mechanics = list(
+        Mechanic.objects.annotate(
+            completed_jobs=Count('assigned_items', filter=Q(assigned_items__is_completed=True)),
+            total_jobs=Count('assigned_items'),
+        ).order_by('-completed_jobs').values('id', 'name', 'specialty', 'completed_jobs', 'total_jobs')[:5]
+    )
 
     return Response({
         'kpis': {
-            'cars_serviced_today': cars_today,
-            'cars_serviced_month': cars_month,
-            'revenue_today': float(revenue_today),
-            'revenue_month': float(revenue_month),
-            'total_due': float(total_due),
-            'active_jobs': active_jobs
+            'cars_serviced_today': kpi['cars_today'],
+            'cars_serviced_month': kpi['cars_month'],
+            'revenue_today': float(kpi['revenue_today']),
+            'revenue_month': float(kpi['revenue_month']),
+            'total_due': float(kpi['total_due']),
+            'active_jobs': kpi['active_jobs']
         },
         'category_analytics': category_data,
         'monthly_revenue': monthly_stats,

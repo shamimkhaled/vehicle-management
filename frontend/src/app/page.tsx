@@ -99,21 +99,25 @@ export default function HomePage() {
 
   const loadMasterData = async () => {
     setLoading(true);
-    try {
-      const [dash, mechs] = await Promise.all([
-        api.getDashboard().catch(() => null),
-        api.getMechanics().catch(() => []),
-      ]);
-      if (dash) setDashboardData(dash);
-      setMechanics(mechs);
-      if (mechs.length > 0 && !selectedMechanicId) {
-        setSelectedMechanicId(mechs[0].id);
-      }
-    } catch (err) {
-      console.error('Failed to load workshop data', err);
-    } finally {
-      setLoading(false);
-    }
+    // Fire independently (not Promise.all): mechanics/search UI must not
+    // wait behind the heavier dashboard payload, and vice versa.
+    const dashPromise = api
+      .getDashboard()
+      .then((dash) => {
+        if (dash) setDashboardData(dash);
+      })
+      .catch((err) => console.error('Failed to load dashboard', err))
+      .finally(() => setLoading(false));
+    const mechPromise = api
+      .getMechanics()
+      .then((mechs) => {
+        setMechanics(mechs);
+        if (mechs.length > 0) {
+          setSelectedMechanicId((prev) => prev ?? mechs[0].id);
+        }
+      })
+      .catch((err) => console.error('Failed to load mechanics', err));
+    await Promise.allSettled([dashPromise, mechPromise]);
   };
 
   useEffect(() => {

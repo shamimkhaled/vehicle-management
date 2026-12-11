@@ -178,6 +178,9 @@ class MechanicSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'phone', 'specialty', 'is_active', 'active_jobs_count']
 
     def get_active_jobs_count(self, obj):
+        annotated = getattr(obj, 'annotated_active_jobs', None)
+        if annotated is not None:
+            return annotated
         return obj.assigned_items.filter(is_completed=False, record__status__in=[ServiceStatus.RECEIVED, ServiceStatus.IN_PROGRESS]).count()
 
 
@@ -199,8 +202,14 @@ class ServiceRecordListSerializer(serializers.ModelSerializer):
     owner_name = serializers.CharField(source='vehicle.owner_name', read_only=True)
     owner_phone = serializers.CharField(source='vehicle.owner_phone', read_only=True)
     vehicle_model = serializers.CharField(source='vehicle.vehicle_model', read_only=True)
-    items_count = serializers.IntegerField(source='items.count', read_only=True)
+    items_count = serializers.SerializerMethodField()
     created_by_username = serializers.CharField(source='created_by.username', read_only=True)
+
+    def get_items_count(self, obj):
+        annotated = getattr(obj, 'annotated_items_count', None)
+        if annotated is not None:
+            return annotated
+        return obj.items.count()
 
     class Meta:
         model = ServiceRecord

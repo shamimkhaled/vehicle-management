@@ -49,6 +49,22 @@ def _ensure_database_initialized() -> None:
                 needs_migrate = True
                 needs_seed = True
 
+            if not needs_migrate:
+                # Existing DBs (admin present) must still pick up new
+                # migrations on deploy, e.g. the pg_trgm search indexes.
+                try:
+                    from django.db import connection
+                    from django.db.migrations.loader import MigrationLoader
+                    from django.db.migrations.recorder import MigrationRecorder
+
+                    recorder = MigrationRecorder(connection)
+                    applied = recorder.applied_migrations() if recorder.has_table() else set()
+                    disk = MigrationLoader(connection).disk_migrations
+                    if any(key not in applied for key in disk):
+                        needs_migrate = True
+                except Exception:
+                    needs_migrate = True
+
             if needs_migrate:
                 call_command("migrate", interactive=False, verbosity=0)
 
