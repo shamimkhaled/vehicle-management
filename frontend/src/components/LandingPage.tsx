@@ -16,10 +16,12 @@ import {
   Languages,
   Car,
   History,
+  Download,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { User, UserRole } from '@/lib/types';
 import { usePreferences } from '@/lib/preferences';
+import { usePWAInstall } from '@/lib/pwa-install';
 
 interface LandingPageProps {
   onLoginSuccess: (user: User) => void;
@@ -31,6 +33,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onContinueAsGuest,
 }) => {
   const { theme, toggleTheme, lang, toggleLang, t } = usePreferences();
+  const { isStandalone, triggerInstall } = usePWAInstall();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('admin123');
   const [loading, setLoading] = useState(false);
@@ -111,6 +114,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {/* Install PWA Button */}
+          {!isStandalone && (
+            <button
+              type="button"
+              onClick={triggerInstall}
+              className="h-10 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer"
+              title={t('Install PWA App', 'অ্যাপ ইনস্টল করুন')}
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{t('Install App', 'অ্যাপ ইনস্টল')}</span>
+            </button>
+          )}
+
           {/* Language Switcher */}
           <button
             type="button"
@@ -396,19 +412,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </p>
           </div>
 
-          <div className="p-5 rounded-2xl app-surface space-y-2">
-            <div className="w-10 h-10 rounded-xl bg-purple-500/12 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-              <Smartphone className="w-5 h-5" />
+          <div className="p-5 rounded-2xl app-surface space-y-2.5 flex flex-col justify-between">
+            <div className="space-y-2">
+              <div className="w-10 h-10 rounded-xl bg-purple-500/12 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <h3 className="text-sm font-bold text-main">
+                {t('Role-Based PWA App', 'রোল-ভিত্তিক মোবাইল ও ওয়েব অ্যাপ')}
+              </h3>
+              <p className="text-xs text-muted leading-relaxed">
+                {t(
+                  'Dedicated access for Super Admin, Manager, and Mechanic on mobile, tablet, or PC.',
+                  'অ্যাডমিন, ম্যানেজার এবং মেকানিকদের জন্য আলাদা লগইন ও মোবাইল-বান্ধব ইন্টারফেস।'
+                )}
+              </p>
             </div>
-            <h3 className="text-sm font-bold text-main">
-              {t('Role-Based PWA App', 'রোল-ভিত্তিক মোবাইল ও ওয়েব অ্যাপ')}
-            </h3>
-            <p className="text-xs text-muted leading-relaxed">
-              {t(
-                'Dedicated access for Super Admin, Manager, and Mechanic on mobile, tablet, or PC.',
-                'অ্যাডমিন, ম্যানেজার এবং মেকানিকদের জন্য আলাদা লগইন ও মোবাইল-বান্ধব ইন্টারফেস।'
-              )}
-            </p>
+            {!isStandalone && (
+              <button
+                type="button"
+                onClick={triggerInstall}
+                className="h-9 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{t('Install App Now', 'এখনই ইনস্টল করুন')}</span>
+              </button>
+            )}
           </div>
         </div>
       </section>

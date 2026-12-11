@@ -4,6 +4,11 @@
   "installCommand": "npm install",
   "buildCommand": "npm --workspace frontend run build",
   "outputDirectory": "frontend/.next",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "backend/**"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",

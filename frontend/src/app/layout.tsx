@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { PreferencesProvider } from "@/lib/preferences";
+import { PWAInstallProvider } from "@/lib/pwa-install";
 
 export const metadata: Metadata = {
   title: "GarageHub BD | Vehicle Maintenance & Service History App",
@@ -34,8 +35,8 @@ export default function RootLayout({
   return (
     <html lang="en" data-theme="light" className="h-full antialiased" suppressHydrationWarning>
       <head>
-        <link rel="icon" href="/icon-192.svg" type="image/svg+xml" />
-        <link rel="apple-touch-icon" href="/icon-192.svg" />
+        <link rel="icon" href="/icon-192.png" type="image/png" />
+        <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -45,7 +46,9 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col app-canvas selection:bg-emerald-500 selection:text-white">
         <ServiceWorkerRegister />
-        <PreferencesProvider>{children}</PreferencesProvider>
+        <PreferencesProvider>
+          <PWAInstallProvider>{children}</PWAInstallProvider>
+        </PreferencesProvider>
       </body>
     </html>
   );

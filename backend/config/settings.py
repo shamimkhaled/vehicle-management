@@ -74,10 +74,29 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-DATABASE_URL = os.environ.get('DATABASE_URL')
-if DATABASE_URL and DATABASE_URL.startswith(('postgres://', 'postgresql://')):
+def _has_postgres_driver() -> bool:
+    for mod in ('psycopg', 'psycopg2'):
+        try:
+            __import__(mod)
+            return True
+        except ImportError:
+            continue
+    return False
+
+
+DATABASE_URL = (
+    os.environ.get('DATABASE_URL')
+    or os.environ.get('POSTGRES_URL')
+    or os.environ.get('POSTGRES_PRISMA_URL')
+)
+if DATABASE_URL and DATABASE_URL.startswith(('postgres://', 'postgresql://')) and _has_postgres_driver():
     parsed = urlparse(DATABASE_URL)
     query_opts = parse_qs(parsed.query)
+    pg_options = {}
+    if parsed.hostname not in ('localhost', '127.0.0.1'):
+        pg_options['sslmode'] = query_opts.get('sslmode', ['require'])[0]
+        if 'channel_binding' in query_opts:
+            pg_options['channel_binding'] = query_opts['channel_binding'][0]
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
@@ -87,7 +106,16 @@ if DATABASE_URL and DATABASE_URL.startswith(('postgres://', 'postgresql://')):
             'HOST': parsed.hostname or 'localhost',
             'PORT': str(parsed.port or 5432),
             'CONN_MAX_AGE': 0 if os.environ.get('VERCEL') else 600,
-            'OPTIONS': {'sslmode': query_opts.get('sslmode', ['require'])[0]} if parsed.hostname not in ('localhost', '127.0.0.1') else {},
+            'OPTIONS': pg_options,
+        }
+    }
+elif os.environ.get('VERCEL'):
+    # Instant zero-config client demo fallback on Vercel if DATABASE_URL isn't set yet:
+    # /tmp is writable on Vercel Serverless containers!
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': Path('/tmp/garagehub_demo.sqlite3'),
         }
     }
 else:

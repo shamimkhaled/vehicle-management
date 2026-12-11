@@ -10,7 +10,7 @@ export function ServiceWorkerRegister() {
     if ('caches' in window) {
       caches.keys().then((cacheNames) => {
         cacheNames.forEach((name) => {
-          if (name !== 'garagehub-pwa-v6') {
+          if (name !== 'garagehub-pwa-v7') {
             console.log('[PWA] Deleting outdated cache:', name);
             caches.delete(name);
           }

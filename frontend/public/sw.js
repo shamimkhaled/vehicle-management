@@ -1,8 +1,10 @@
-const CACHE_NAME = 'garagehub-pwa-v6';
+const CACHE_NAME = 'garagehub-pwa-v7';
 const STATIC_ASSETS = [
   '/manifest.json',
-  '/icon-192.svg',
-  '/icon-512.svg',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+  '/apple-touch-icon.png',
   '/favicon.ico',
 ];
 

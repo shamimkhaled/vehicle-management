@@ -24,6 +24,7 @@ import {
 } from '@/lib/types';
 import { api, authStorage } from '@/lib/api';
 import { usePreferences } from '@/lib/preferences';
+import { usePWAInstall } from '@/lib/pwa-install';
 import { LandingPage } from '@/components/LandingPage';
 import { TopSearchBar } from '@/components/TopSearchBar';
 import { DashboardAnalytics } from '@/components/DashboardAnalytics';
@@ -40,6 +41,7 @@ type ActiveTabType = 'dashboard' | 'services' | 'fleet' | 'mechanics' | 'staff';
 
 export default function HomePage() {
   const { theme, toggleTheme, lang, toggleLang, t } = usePreferences();
+  const { isStandalone, canNativePrompt, triggerInstall } = usePWAInstall();
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
@@ -58,9 +60,8 @@ export default function HomePage() {
   const [registerPlateQuery, setRegisterPlateQuery] = useState<string | null>(null);
   const [selectedRecordForPayment, setSelectedRecordForPayment] = useState<ServiceRecord | null>(null);
 
-  // PWA Install Prompt
-  const [installPrompt, setInstallPrompt] = useState<any>(null);
-  const [showInstallBanner, setShowInstallBanner] = useState<boolean>(false);
+  // PWA Install Banner dismissal
+  const [bannerDismissed, setBannerDismissed] = useState<boolean>(false);
 
   useEffect(() => {
     setIsOnline(navigator.onLine);
@@ -69,13 +70,6 @@ export default function HomePage() {
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-
-    const handleBeforeInstall = (e: any) => {
-      e.preventDefault();
-      setInstallPrompt(e);
-      setShowInstallBanner(true);
-    };
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
 
     const savedUser = authStorage.getUser();
     const token = authStorage.getToken();
@@ -100,7 +94,6 @@ export default function HomePage() {
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
     };
   }, []);
 
@@ -139,17 +132,6 @@ export default function HomePage() {
     api.logout();
     setCurrentUser(null);
     setIsAuthenticated(false);
-  };
-
-  const handleInstallClick = () => {
-    if (installPrompt) {
-      installPrompt.prompt();
-      installPrompt.userChoice.then((choice: any) => {
-        if (choice.outcome === 'accepted') {
-          setShowInstallBanner(false);
-        }
-      });
-    }
   };
 
   const handleCarSelect = async (carNumber: string) => {
@@ -247,7 +229,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen app-canvas flex flex-col relative pb-24 md:pb-10">
       {/* PWA Install Banner */}
-      {showInstallBanner && (
+      {canNativePrompt && !isStandalone && !bannerDismissed && (
         <div className="bg-emerald-600 px-4 py-2.5 text-xs text-white flex items-center justify-between shadow-md sticky top-0 z-50">
           <div className="flex items-center gap-2">
             <Download className="w-4 h-4 animate-bounce shrink-0" />
@@ -261,14 +243,14 @@ export default function HomePage() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleInstallClick}
+              onClick={triggerInstall}
               className="px-3 py-1 bg-white text-emerald-800 font-bold rounded-lg shadow hover:bg-slate-100 transition-colors cursor-pointer"
             >
               {t('Install', 'ইনস্টল')}
             </button>
             <button
               type="button"
-              onClick={() => setShowInstallBanner(false)}
+              onClick={() => setBannerDismissed(true)}
               className="text-white/85 hover:text-white px-1 cursor-pointer"
               aria-label="Dismiss"
             >
@@ -280,7 +262,7 @@ export default function HomePage() {
 
       {/* Top Sticky Header */}
       <header className="sticky top-0 z-40 app-header backdrop-blur-md pt-safe">
-        <div className="w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-[68px] flex items-center justify-between gap-3">
+        <div className="w-full max-w-350 mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-17 flex items-center justify-between gap-3">
           {/* Brand */}
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-white font-black text-sm shadow-sm shrink-0">
@@ -335,8 +317,20 @@ export default function HomePage() {
             })}
           </nav>
 
-          {/* Right Controls: New Entry, Language, Theme, User Badge, Refresh, Logout */}
+          {/* Right Controls: Install PWA, New Entry, Language, Theme, User Badge, Refresh, Logout */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            {!isStandalone && (
+              <button
+                type="button"
+                onClick={triggerInstall}
+                className="h-10 px-2.5 sm:px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                title={t('Install App', 'অ্যাপ ইনস্টল করুন')}
+              >
+                <Download className="w-4 h-4" />
+                <span className="hidden sm:inline">{t('Install App', 'অ্যাপ ইনস্টল')}</span>
+              </button>
+            )}
+
             {!isMechanic && (
               <button
                 type="button"
@@ -407,7 +401,7 @@ export default function HomePage() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-6">
+      <main className="flex-1 w-full max-w-350 mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-6">
         {/* Top Priority Quick Vehicle Search (Shown for Admin & Manager) */}
         {!isMechanic && (
           <TopSearchBar
