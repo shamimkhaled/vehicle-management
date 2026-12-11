@@ -1,4 +1,4 @@
-const CACHE_NAME = 'garagehub-pwa-v7';
+const CACHE_NAME = 'garagehub-pwa-v8';
 const STATIC_ASSETS = [
   '/manifest.json',
   '/icon-192.png',

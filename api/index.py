@@ -72,6 +72,18 @@ def application(environ, start_response):
         else:
             environ["PATH_INFO"] = f"/api/{path_info.lstrip('/')}"
 
+    # Next.js/Vercel strips the trailing slash (308 /api/auth/login/ ->
+    # /api/auth/login); Django routes are registered with a slash, so
+    # restore it here (NormalizeTrailingSlashMiddleware does the same
+    # for non-Vercel deployments).
+    path_info = environ.get("PATH_INFO", "")
+    if (
+        path_info.startswith(("/api/", "/admin/"))
+        and not path_info.endswith("/")
+        and "." not in path_info.rsplit("/", 1)[-1]
+    ):
+        environ["PATH_INFO"] = path_info + "/"
+
     _ensure_database_initialized()
     return _django_wsgi(environ, start_response)
 

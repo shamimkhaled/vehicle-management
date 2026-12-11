@@ -29,6 +29,17 @@ class GarageAPITests(TestCase):
         self.assertIn('access', res.data)
         self.assertEqual(res.data['user']['role'], 'MANAGER')
 
+    def test_jwt_login_without_trailing_slash(self):
+        # Vercel/Next strips the trailing slash (308) before Django sees
+        # the request; the slash-less POST must still log in, not 500.
+        res = self.client.post('/api/auth/login', {'username': 'testmanager', 'password': 'password123'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('access', res.data)
+
+    def test_mechanics_without_trailing_slash(self):
+        res = self.client.get('/api/mechanics')
+        self.assertEqual(res.status_code, 200)
+
     def test_vehicle_search_by_digits(self):
         res = self.client.get('/api/vehicles/search/?q=1234')
         self.assertEqual(res.status_code, 200)

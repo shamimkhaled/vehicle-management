@@ -21,12 +21,23 @@ def _load_dotenv_file(env_path: Path) -> None:
             os.environ[key] = val
 
 
+_DEBUG_SET_BY_HOST = 'DJANGO_DEBUG' in os.environ
 _load_dotenv_file(BASE_DIR / '.env')
 _load_dotenv_file(BASE_DIR.parent / '.env')
 
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-vehicle-management-secret-key-prod-grade-1234')
+# DEBUG off on Vercel unless the host itself set DJANGO_DEBUG: a local
+# backend/.env bundled via includeFiles sets DJANGO_DEBUG=True, and with
+# DEBUG=True Django serves full tracebacks publicly (leaking DATABASE_URL).
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() in ('true', '1', 'yes')
+if os.environ.get('VERCEL') and not _DEBUG_SET_BY_HOST:
+    DEBUG = False
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '*').split(',') if h.strip()]
+
+# Slash-less API URLs are normalized by NormalizeTrailingSlashMiddleware.
+# APPEND_SLASH must stay off: it would redirect (losing POST bodies) or,
+# in DEBUG, raise RuntimeError -> 500 on POST/PUT/PATCH without a slash.
+APPEND_SLASH = False
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -45,6 +56,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'core.middleware.NormalizeTrailingSlashMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
